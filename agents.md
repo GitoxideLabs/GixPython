@@ -5,6 +5,7 @@
 - The repository is `GitoxideLabs/GixPython`, the Python distribution is `GixPython`, and the import is `gix`.
 - Build a complete PyO3 project exposing the Git capabilities available through the native `gix` crate. Keep an honest record of implemented and unsupported capabilities in the documentation.
 - Preserve existing `gix::Repository` API names and semantics. Do not invent Git convenience methods or rename operations. A private argument converter may resolve `str`/`bytes` revspecs for native object-ID arguments, without implicit peeling. In particular, `Repository.commit()` creates a commit; it is not a lookup helper.
+- Mirror every breaking `gix` API or behavior change in the Python bindings in the same update. GixPython provides no backward compatibility for superseded interfaces or behavior.
 - Bind native operations instead of reimplementing Git or invoking the Git executable as an implementation fallback. Native configured helpers, such as SSH, credential helpers, filters, and signing tools, are distinct from a Git fallback.
 - Keep lazy APIs lazy. Do not collect native iterators into Python lists or preload object contents that the caller has not requested. Document native operations that inherently compute a complete result.
 - Preserve Git's byte-oriented paths, names, and contents. Provide explicit text conversions without silently discarding bytes. Preserve error causes and do not suppress corruption as absence.

@@ -44,22 +44,33 @@ class DirwalkTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.repo.dirwalk_options().emit_ignored("invalid")
 
-    def test_collapsed_entries_keep_the_status_mismatch_mode(self):
+    def test_emit_collapsed_controls_directory_members(self):
         (self.path / "bundle").mkdir()
         (self.path / "bundle" / "child").touch()
         index = self.repo.index_or_empty()
         base = self.repo.dirwalk_options().emit_untracked("collapse_directory")
-        for mode, expected in (("all", {b"bundle", b"bundle/child"}), ("on_status_mismatch", {b"bundle"})):
-            with self.subTest(mode=mode):
-                options = base.emit_collapsed(mode).emit_tracked(False)
+        cases = (
+            (False, {b"bundle": None}),
+            (True, {b"bundle": None, b"bundle/child": "Untracked"}),
+        )
+        for toggle, expected in cases:
+            with self.subTest(toggle=toggle):
+                options = base.emit_collapsed(toggle).emit_tracked(False)
                 with self.repo.dirwalk_iter(index, [], options) as walk:
-                    self.assertEqual({item.entry.rela_path for item in walk}, expected)
+                    self.assertEqual(
+                        {item.entry.rela_path: item.collapsed_directory_status for item in walk}, expected,
+                    )
                     self.assertEqual(walk.into_outcome().dirwalk.returned_entries, len(expected))
                 if "status" in gix.build_features():
                     status = self.repo.status().dirwalk_options(options)
                     for items in (status.into_iter(), status.into_index_worktree_iter()):
                         with items:
-                            self.assertEqual({item.details["entry"]["rela_path"] for item in items}, expected)
+                            self.assertEqual(
+                                {item.location(): item.details["collapsed_directory_status"] for item in items}, expected,
+                            )
+        for mode in (None, "all", "on_status_mismatch"):
+            with self.subTest(mode=mode), self.assertRaises(TypeError):
+                base.emit_collapsed(mode)
 
 
 if __name__ == "__main__":

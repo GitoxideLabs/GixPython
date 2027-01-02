@@ -32,13 +32,6 @@ fn emission(value: &str) -> PyResult<gix::dir::walk::EmissionMode> {
 #[derive(Clone, Copy)]
 pub struct DirwalkOptions {
     pub inner: gix::dirwalk::Options,
-    pub(crate) emit_collapsed_on_status_mismatch: bool,
-}
-
-impl DirwalkOptions {
-    pub(crate) fn includes(&self, entry: &gix::dir::Entry, collapsed: Option<gix::dir::entry::Status>) -> bool {
-        !self.emit_collapsed_on_status_mismatch || collapsed != Some(entry.status)
-    }
 }
 
 #[pymethods]
@@ -46,71 +39,52 @@ impl DirwalkOptions {
     fn empty_patterns_match_prefix(&self, toggle: bool) -> Self {
         Self {
             inner: self.inner.empty_patterns_match_prefix(toggle),
-            ..*self
         }
     }
     fn recurse_repositories(&self, toggle: bool) -> Self {
         Self {
             inner: self.inner.recurse_repositories(toggle),
-            ..*self
         }
     }
     fn emit_pruned(&self, toggle: bool) -> Self {
         Self {
             inner: self.inner.emit_pruned(toggle),
-            ..*self
         }
     }
     fn emit_ignored(&self, value: Option<&str>) -> PyResult<Self> {
         Ok(Self {
             inner: self.inner.emit_ignored(value.map(emission).transpose()?),
-            ..*self
         })
     }
     fn emit_untracked(&self, value: &str) -> PyResult<Self> {
         Ok(Self {
             inner: self.inner.emit_untracked(emission(value)?),
-            ..*self
         })
     }
     fn emit_tracked(&self, toggle: bool) -> Self {
         Self {
             inner: self.inner.emit_tracked(toggle),
-            ..*self
         }
     }
     fn emit_empty_directories(&self, toggle: bool) -> Self {
         Self {
             inner: self.inner.emit_empty_directories(toggle),
-            ..*self
         }
     }
     fn classify_untracked_bare_repositories(&self, toggle: bool) -> Self {
         Self {
             inner: self.inner.classify_untracked_bare_repositories(toggle),
-            ..*self
         }
     }
     fn symlinks_to_directories_are_ignored_like_directories(&self, toggle: bool) -> Self {
         Self {
             inner: self.inner.symlinks_to_directories_are_ignored_like_directories(toggle),
-            ..*self
         }
     }
-    fn emit_collapsed(&self, value: Option<&str>) -> PyResult<Self> {
-        let emit_collapsed_on_status_mismatch = match value {
-            None | Some("all") => false,
-            Some("on_status_mismatch") => true,
-            _ => {
-                return Err(PyValueError::new_err(
-                    "collapsed emission must be on_status_mismatch, all, or None",
-                ));
-            }
-        };
-        Ok(Self {
-            inner: self.inner.emit_collapsed(value.is_some()),
-            emit_collapsed_on_status_mismatch,
-        })
+    fn emit_collapsed(&self, toggle: bool) -> Self {
+        Self {
+            inner: self.inner.emit_collapsed(toggle),
+        }
     }
     fn for_deletion(&self, value: Option<&str>) -> PyResult<Self> {
         use gix::dir::walk::ForDeletionMode;
@@ -129,7 +103,6 @@ impl DirwalkOptions {
         };
         Ok(Self {
             inner: self.inner.for_deletion(value),
-            ..*self
         })
     }
 }
@@ -309,10 +282,7 @@ impl Repository {
     fn dirwalk_options(&self, py: Python<'_>) -> PyResult<DirwalkOptions> {
         self.handle.run(py, |repo| {
             repo.dirwalk_options()
-                .map(|inner| DirwalkOptions {
-                    inner,
-                    emit_collapsed_on_status_mismatch: false,
-                })
+                .map(|inner| DirwalkOptions { inner })
                 .map_err(to_py)
         })
     }
@@ -344,19 +314,11 @@ impl Repository {
                 let mut iter = repo
                     .dirwalk_iter(index, patterns, context.interrupt_predicate(), options.inner)
                     .map_err(to_py)?;
-                let mut skipped = 0;
-                producer.serve(iter.by_ref().filter_map(|value| match value {
-                    Ok(inner) if !options.includes(&inner.entry, inner.collapsed_directory_status) => {
-                        skipped += 1;
-                        None
-                    }
-                    value => Some(value.map(|inner| DirwalkItem { inner }).map_err(to_py)),
-                }))?;
-                let outcome = iter.into_outcome().map(|mut outcome| {
-                    outcome.dirwalk.returned_entries -= skipped;
-                    outcome
-                });
-                *output.lock().unwrap_or_else(|e| e.into_inner()) = outcome;
+                producer.serve(
+                    iter.by_ref()
+                        .map(|value| value.map(|inner| DirwalkItem { inner }).map_err(to_py)),
+                )?;
+                *output.lock().unwrap_or_else(|e| e.into_inner()) = iter.into_outcome();
                 Ok(())
             })
         });

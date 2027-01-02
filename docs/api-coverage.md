@@ -77,8 +77,9 @@ yielded. Attribute matching fills a native outcome before its lazy result
 iterator is opened. No stronger streaming guarantee is implied.
 
 Worktree status with rewrite tracking collects candidates before matching renames
-and copies. With `emit_collapsed("on_status_mismatch")`, only children whose status
-differs from their collapsed directory can participate.
+and copies. `emit_collapsed(True)` emits members of collapsed directories
+alongside their summaries, subject to the other emission options. Eligible
+emitted members can participate in worktree rewrite detection.
 
 An index entry iterator captures a stable native snapshot. Subsequent index
 edits use copy-on-write storage and do not change that iterator. Independent

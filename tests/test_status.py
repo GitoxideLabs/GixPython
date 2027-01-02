@@ -86,32 +86,51 @@ class StatusTests(unittest.TestCase):
         self.assertEqual(progress.state, "idle")
         self.assertIsNone(cursor.into_outcome())
 
-    def test_same_status_collapsed_entries_are_not_rewrite_candidates(self):
+    def test_collapsed_members_are_rewrite_candidates_when_emitted(self):
         bundle = self.path / "bundle"
         bundle.mkdir()
         (self.path / "tracked").rename(bundle / "moved")
         options = self.repo.dirwalk_options().emit_untracked("collapse_directory")
         status = self.repo.status().index_worktree_rewrites(gix.Rewrites())
-        collapsed = status.dirwalk_options(options.emit_collapsed("on_status_mismatch"))
-        all_entries = status.dirwalk_options(options.emit_collapsed("all"))
+        summary_only = status.dirwalk_options(options.emit_collapsed(False))
+        with_members = status.dirwalk_options(options.emit_collapsed(True))
         for scan in ("into_iter", "into_index_worktree_iter"):
             with self.subTest(scan=scan):
                 self.assertEqual(
-                    {(item.location(), item.summary()) for item in getattr(collapsed, scan)()},
+                    {(item.location(), item.summary()) for item in getattr(summary_only, scan)()},
                     {(b"bundle", "Added"), (b"tracked", "Removed")},
                 )
                 self.assertEqual(
-                    {(item.location(), item.summary()) for item in getattr(all_entries, scan)()},
+                    {(item.location(), item.summary()) for item in getattr(with_members, scan)()},
                     {(b"bundle", "Added"), (b"bundle/moved", "Renamed")},
                 )
         (self.path / "visible").write_bytes((bundle / "moved").read_bytes())
         self.assertEqual(
-            {(item.location(), item.summary()) for item in collapsed.into_iter()},
+            {(item.location(), item.summary()) for item in summary_only.into_iter()},
             {(b"bundle", "Added"), (b"visible", "Renamed")},
         )
 
+    def test_stat_only_entry_can_be_a_copy_source(self):
+        bundle = self.path / "bundle"
+        bundle.mkdir()
+        (bundle / "copy").write_bytes((self.path / "tracked").read_bytes())
+        options = self.repo.dirwalk_options().emit_untracked("collapse_directory").emit_collapsed(True)
+        status = self.repo.status().index_worktree_rewrites(gix.Rewrites(copies=True)).dirwalk_options(options)
+        for scan in ("into_iter", "into_index_worktree_iter"):
+            with self.subTest(scan=scan):
+                cursor = getattr(status, scan)()
+                items = {item.location(): item for item in cursor}
+                self.assertEqual(
+                    {path: item.summary() for path, item in items.items()},
+                    {b"bundle": "Added", b"bundle/copy": "Copied"},
+                )
+                source = items[b"bundle/copy"].details["source"]
+                self.assertEqual(source["source_rela_path"], b"tracked")
+                self.assertEqual(source["source_status"]["kind"], "NeedsUpdate")
+                self.assertTrue(cursor.outcome_mut().has_changes())
+
     @unittest.skipIf(os.name == "nt", "test filter uses POSIX shell quoting")
-    def test_staged_status_streams_before_filtered_worktree_rewrites(self):
+    def test_staged_status_streams_before_worktree_rewrites(self):
         index = self.repo.open_index()
         index.entry_mut_by_path_and_stage("tracked", 0).id = self.repo.write_blob(b"staged\n")
         index.write()
@@ -130,7 +149,7 @@ class StatusTests(unittest.TestCase):
         with self.repo.config_snapshot_mut() as config:
             config.set_raw_value("filter.wait.clean", command)
             config.set_raw_value("filter.wait.required", "true")
-        options = self.repo.dirwalk_options().emit_collapsed("on_status_mismatch")
+        options = self.repo.dirwalk_options().emit_collapsed(True)
         status = self.repo.status().index_worktree_rewrites(gix.Rewrites()).dirwalk_options(options)
         with status.into_iter() as cursor, ThreadPoolExecutor(max_workers=1) as executor:
             try:

@@ -21,6 +21,7 @@ The steps below describe the complete intended project. The implementation is sp
 
 - Python distribution: `GixPython`. Import: `gix`. Repository: `GitoxideLabs/GixPython`.
 - Preserve existing `gix::Repository` names and semantics. Do not add invented Git convenience methods. A private converter may resolve `str`/`bytes` revspec arguments for native object-ID parameters, without implicit peeling.
+- Mirror breaking `gix` changes in the Python bindings in the same dependency update.
 - The scope is the native engine's Git-related capabilities. Unsupported native operations are explicit limitations, not invitations to implement a Git subprocess fallback.
 - Keep native lazy operations lazy, including incremental Python result conversion and object access. Document any unavoidable eager native computation.
 - Use CPython 3.11+; stable ABI for ordinary builds; distinct compatible builds for free-threaded CPython 3.14+, as required by PyO3.
