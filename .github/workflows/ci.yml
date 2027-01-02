@@ -86,37 +86,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
-            python: '3.11'
-            features: abi3
-          - os: macos-latest
-            python: '3.12'
-            features: abi3
-          - os: macos-latest
-            python: '3.13'
-            features: abi3
-          - os: macos-latest
-            python: '3.14'
-            features: abi3
-          - os: macos-15-intel
-            python: '3.14'
-            features: abi3
           - os: windows-latest
             python: '3.14'
             features: abi3
-          - os: macos-latest
-            python: '3.14'
-            features: sha1,abi3
-            minimal: true
-          - os: macos-latest
-            python: '3.14'
-            features: sha256,abi3
-            minimal: true
           - os: ubuntu-latest
-            python: '3.14t'
-            features: ''
-            gil: '0'
-          - os: macos-latest
             python: '3.14t'
             features: ''
             gil: '0'
@@ -128,7 +101,6 @@ jobs:
     env:
       PYTHON_VERSION: ${{ matrix.python }}
       BUILD_FEATURES: ${{ matrix.features }}
-      MINIMAL_BUILD: ${{ matrix.minimal && '1' || '0' }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -151,9 +123,6 @@ jobs:
       - name: Build extension
         run: |
           args=()
-          if [[ "$MINIMAL_BUILD" == 1 ]]; then
-            args+=(--no-default-features)
-          fi
           if [[ -n "$BUILD_FEATURES" ]]; then
             args+=(--features "$BUILD_FEATURES")
           fi
@@ -206,7 +175,7 @@ jobs:
 
   no-c:
     name: Build without a C or C++ compiler
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     env:
       CC: /usr/bin/false
       CXX: /usr/bin/false
@@ -224,6 +193,9 @@ jobs:
   packaging:
     name: Rebuild and test the source distribution
     runs-on: macos-latest
+    env:
+      CC: /usr/bin/false
+      CXX: /usr/bin/false
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -235,7 +207,7 @@ jobs:
           version: '0.12.13'
           enable-cache: false
       - name: Install Python
-        run: uv python install 3.11
+        run: uv python install 3.11 3.12 3.13 3.14 3.14t
       - name: Install Rust
         run: rustup toolchain install stable --profile minimal
       - name: Install maturin
@@ -251,12 +223,34 @@ jobs:
         run: maturin build --sdist --locked --compatibility pypi --out dist --interpreter "$(uv python find 3.11)"
       - name: Verify archive and wheel contents
         run: uv run --no-project --offline --python 3.11 python etc/check_artifact.py dist/*.tar.gz dist/*.whl
-      - name: Install rebuilt wheel without an index
+      - name: Test the stable-ABI wheel on CPython 3.11 through 3.14
         run: |
-          uv venv --python 3.11 .artifact-venv
-          uv pip install --python .artifact-venv --no-index --no-deps dist/*.whl
-      - name: Test installed source build
-        run: uv run --no-project --offline --python .artifact-venv python -m unittest discover -s tests
+          for version in 3.11 3.12 3.13 3.14; do
+            echo "::group::CPython $version"
+            venv=".artifact-venv-$version"
+            uv venv --python "$version" "$venv"
+            uv pip install --python "$venv" --no-index --no-deps dist/*.whl
+            uv run --no-project --offline --python "$venv" python -m unittest discover -s tests
+            echo "::endgroup::"
+          done
+      - name: Build and test free-threaded CPython
+        env:
+          PYTHONPATH: python
+          PYTHON_GIL: '0'
+        run: |
+          uv run --no-project --offline --python 3.14t python etc/build.py --packaged
+          uv run --no-project --offline --python 3.14t python -c 'import sys; assert not sys._is_gil_enabled()'
+          uv run --no-project --offline --python 3.14t python -m unittest discover -s tests
+      - name: Build and test reduced hash configurations
+        env:
+          PYTHONPATH: python
+        run: |
+          for hash in sha1 sha256; do
+            echo "::group::$hash"
+            uv run --no-project --offline --python 3.14 python etc/build.py --packaged --no-default-features --features "$hash,abi3"
+            uv run --no-project --offline --python 3.14 python -m unittest discover -s tests
+            echo "::endgroup::"
+          done
 
   tests-pass:
     name: Tests pass
