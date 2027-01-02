@@ -442,7 +442,8 @@ impl StatusPlatform {
         let filtered_rewrites = settings
             .dirwalk
             .filter(|options| options.emit_collapsed_on_status_mismatch)
-            .and(settings.rewrites.flatten());
+            .and(settings.rewrites.flatten())
+            .filter(|_| settings.untracked != Some(gix::status::UntrackedFiles::None));
         let outcome = Arc::new(Mutex::new(None));
         let output = outcome.clone();
         let inner = OwnedIter::new(
@@ -469,13 +470,16 @@ impl StatusPlatform {
                         platform = platform.head_tree(head);
                     }
                     if let Some(rewrites) = settings.rewrites {
-                        platform = platform.index_worktree_rewrites(rewrites.filter(|_| filtered_rewrites.is_none()));
+                        platform = platform.index_worktree_rewrites(rewrites);
                     }
                     if let Some(submodules) = settings.submodules {
                         platform = platform.index_worktree_submodules(submodules);
                     }
                     platform = platform.index_worktree_options_mut(|options| {
                         options.thread_limit = settings.thread_limit;
+                        if filtered_rewrites.is_some() {
+                            options.rewrites = None;
+                        }
                         if settings.sorting {
                             options.sorting = Some(
                                 gix::status::plumbing::index_as_worktree_with_renames::Sorting::ByPathCaseSensitive,
@@ -502,38 +506,48 @@ impl StatusPlatform {
                         }
                         value => Some(value.map(|inner| StatusItem { inner }).map_err(to_py)),
                     };
-                    let result = if let Some((rewrites, should_interrupt)) = filtered_rewrites.zip(rewrite_interrupt) {
-                        let (items, mut outcome) = if worktree_only {
-                            let mut iter = platform.into_index_worktree_iter(patterns).map_err(to_py)?;
-                            let items = iter
-                                .by_ref()
-                                .filter_map(|value| to_item(value.map(NativeStatusItem::IndexWorktree)))
-                                .collect::<PyResult<Vec<_>>>()?;
-                            (items, iter.into_outcome())
-                        } else {
-                            let mut iter = platform.into_iter(patterns).map_err(to_py)?;
-                            let items = iter.by_ref().filter_map(to_item).collect::<PyResult<Vec<_>>>()?;
-                            (items, iter.into_outcome())
-                        };
-                        let items = match outcome.as_mut() {
-                            Some(outcome) if outcome.index_worktree.dirwalk.is_some() => {
-                                track_filtered_rewrites(repo, outcome, items, rewrites, should_interrupt)?
-                            }
-                            _ => items,
-                        };
-                        producer.serve(items.into_iter().map(Ok))?;
-                        outcome
-                    } else if worktree_only {
-                        let mut iter = platform.into_index_worktree_iter(patterns).map_err(to_py)?;
-                        producer.serve(
-                            iter.by_ref()
-                                .filter_map(|value| to_item(value.map(NativeStatusItem::IndexWorktree))),
-                        )?;
-                        iter.into_outcome()
+                    let mut scan = if worktree_only {
+                        NativeStatusScan::Worktree(platform.into_index_worktree_iter(patterns).map_err(to_py)?)
                     } else {
-                        let mut iter = platform.into_iter(patterns).map_err(to_py)?;
-                        producer.serve(iter.by_ref().filter_map(to_item))?;
-                        iter.into_outcome()
+                        NativeStatusScan::Full(platform.into_iter(patterns).map_err(to_py)?)
+                    };
+                    let result = if let Some((rewrites, should_interrupt)) = filtered_rewrites.zip(rewrite_interrupt) {
+                        let mut scan = Some(scan);
+                        let mut candidates = Vec::new();
+                        let mut rewritten = Vec::new().into_iter();
+                        let mut outcome = None;
+                        producer.serve(std::iter::from_fn(|| {
+                            if let Some(current) = scan.as_mut() {
+                                for item in current.filter_map(to_item) {
+                                    match item {
+                                        Ok(StatusItem {
+                                            inner: NativeStatusItem::IndexWorktree(item),
+                                        }) => {
+                                            candidates.push(item);
+                                        }
+                                        item => return Some(item),
+                                    }
+                                }
+                                outcome = scan.take().and_then(NativeStatusScan::into_outcome);
+                                let items = std::mem::take(&mut candidates);
+                                rewritten = match outcome.as_mut() {
+                                    Some(outcome) if outcome.index_worktree.dirwalk.is_some() => {
+                                        match track_filtered_rewrites(repo, outcome, items, rewrites, &should_interrupt)
+                                        {
+                                            Ok(items) => items,
+                                            Err(err) => return Some(Err(err)),
+                                        }
+                                    }
+                                    _ => items.into_iter().map(worktree_status_item).collect(),
+                                }
+                                .into_iter();
+                            }
+                            rewritten.next().map(Ok)
+                        }))?;
+                        outcome
+                    } else {
+                        producer.serve(scan.by_ref().filter_map(to_item))?;
+                        scan.into_outcome()
                     };
                     *output.lock().unwrap_or_else(|e| e.into_inner()) = result;
                     Ok(())
@@ -544,10 +558,41 @@ impl StatusPlatform {
     }
 }
 
+enum NativeStatusScan {
+    Full(gix::status::Iter),
+    Worktree(gix::status::index_worktree::Iter),
+}
+
+impl Iterator for NativeStatusScan {
+    type Item = gix::Result<NativeStatusItem>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        match self {
+            Self::Full(iter) => iter.next(),
+            Self::Worktree(iter) => iter.next().map(|item| item.map(NativeStatusItem::IndexWorktree)),
+        }
+    }
+}
+
+impl NativeStatusScan {
+    fn into_outcome(self) -> Option<gix::status::Outcome> {
+        match self {
+            Self::Full(iter) => iter.into_outcome(),
+            Self::Worktree(iter) => iter.into_outcome(),
+        }
+    }
+}
+
+fn worktree_status_item(item: WorktreeItem) -> StatusItem {
+    StatusItem {
+        inner: NativeStatusItem::IndexWorktree(item),
+    }
+}
+
 fn track_filtered_rewrites(
     repo: &gix::Repository,
     outcome: &mut gix::status::Outcome,
-    items: Vec<StatusItem>,
+    items: Vec<WorktreeItem>,
     rewrites: gix::diff::Rewrites,
     should_interrupt: impl Fn() -> bool,
 ) -> PyResult<Vec<StatusItem>> {
@@ -576,27 +621,27 @@ fn track_filtered_rewrites(
     )
     .map_err(to_py)?;
     resources.filter.worktree_filter.set_fail_on_clean_filter_error(true);
-    let entries = items.iter().filter_map(|item| match &item.inner {
-        NativeStatusItem::IndexWorktree(WorktreeItem::Modification {
+    let entries = items.iter().filter_map(|item| match item {
+        WorktreeItem::Modification {
             entry,
             entry_index,
             rela_path,
             status,
-        }) => Some(Entry::Modification {
+        } => Some(Entry::Modification {
             entries: index.entries(),
             entry,
             entry_index: *entry_index,
             rela_path: rela_path.as_bstr(),
             status: status.clone(),
         }),
-        NativeStatusItem::IndexWorktree(WorktreeItem::DirectoryContents {
+        WorktreeItem::DirectoryContents {
             entry,
             collapsed_directory_status,
-        }) => Some(Entry::DirectoryContents {
+        } => Some(Entry::DirectoryContents {
             entry: entry.clone(),
             collapsed_directory_status: *collapsed_directory_status,
         }),
-        _ => None,
+        WorktreeItem::Rewrite { .. } => None,
     });
     let mut recorder = Recorder { records: Vec::new() };
     outcome.index_worktree.rewrites = track_rewrites(
@@ -611,22 +656,15 @@ fn track_filtered_rewrites(
         Some(Sorting::ByPathCaseSensitive),
     )
     .map_err(to_py)?;
-    let tracked = recorder
+    recorder
         .records
         .into_iter()
         .map(|entry| {
             entry
-                .map(|entry| StatusItem {
-                    inner: NativeStatusItem::IndexWorktree(entry.into()),
-                })
+                .map(|entry| worktree_status_item(entry.into()))
                 .map_err(|err| to_py(gix::Error::from(err)))
         })
-        .collect::<PyResult<Vec<_>>>()?;
-    Ok(items
-        .into_iter()
-        .filter(|item| matches!(item.inner, NativeStatusItem::TreeIndex(_)))
-        .chain(tracked)
-        .collect())
+        .collect()
 }
 
 #[pyclass(frozen, module = "gix")]

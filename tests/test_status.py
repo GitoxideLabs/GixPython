@@ -1,4 +1,8 @@
+from concurrent.futures import ThreadPoolExecutor
+import os
 from pathlib import Path
+import shlex
+import sys
 import tempfile
 import unittest
 
@@ -105,6 +109,36 @@ class StatusTests(unittest.TestCase):
             {(item.location(), item.summary()) for item in collapsed.into_iter()},
             {(b"bundle", "Added"), (b"visible", "Renamed")},
         )
+
+    @unittest.skipIf(os.name == "nt", "test filter uses POSIX shell quoting")
+    def test_staged_status_streams_before_filtered_worktree_rewrites(self):
+        index = self.repo.open_index()
+        index.entry_mut_by_path_and_stage("tracked", 0).id = self.repo.write_blob(b"staged\n")
+        index.write()
+        (self.path / "tracked").unlink()
+        (self.path / "candidate").write_bytes(b"staged\n")
+        (self.path / ".gitattributes").write_text("candidate filter=wait\n")
+        release = self.path / "release"
+        script = self.path / "filter.py"
+        script.write_text(
+            "import pathlib, sys, time\n"
+            "while not pathlib.Path(sys.argv[1]).exists():\n"
+            "    time.sleep(0.01)\n"
+            "sys.stdout.buffer.write(sys.stdin.buffer.read())\n"
+        )
+        command = shlex.join([sys.executable, str(script), str(release)])
+        with self.repo.config_snapshot_mut() as config:
+            config.set_raw_value("filter.wait.clean", command)
+            config.set_raw_value("filter.wait.required", "true")
+        options = self.repo.dirwalk_options().emit_collapsed("on_status_mismatch")
+        status = self.repo.status().index_worktree_rewrites(gix.Rewrites()).dirwalk_options(options)
+        with status.into_iter() as cursor, ThreadPoolExecutor(max_workers=1) as executor:
+            try:
+                staged = executor.submit(next, cursor).result(timeout=5)
+                self.assertEqual((staged.kind, staged.location()), ("TreeIndex", b"tracked"))
+            finally:
+                release.touch()
+            self.assertIn((b"candidate", "Renamed"), [(item.location(), item.summary()) for item in cursor])
 
 
 if __name__ == "__main__":
