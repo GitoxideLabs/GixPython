@@ -234,9 +234,10 @@ impl Pathspec {
             let mut matcher = inner
                 .try_lock()
                 .map_err(|_| PyRuntimeError::new_err("pathspec is already in use"))?;
-            Ok(matcher
+            matcher
                 .pattern_matching_relative_path(path.as_bstr(), is_dir)
-                .map(PathspecMatch::from_native))
+                .map(|m| m.map(PathspecMatch::from_native))
+                .map_err(to_py)
         })?
     }
     #[pyo3(signature = (relative_path, is_dir=None))]
@@ -259,12 +260,13 @@ impl Pathspec {
         };
         Ok(Some(PathspecEntries {
             inner: OwnedIter::new("pathspec entries", progress, cancel, move |_, producer| {
-                producer.serve(
-                    index.entries()[range]
-                        .iter()
-                        .filter(|entry| pathspec.is_included(entry.path(&index), Some(false)))
-                        .map(|entry| Ok(IndexEntry::from_native(entry, &index))),
-                )
+                producer.serve(index.entries()[range].iter().filter_map(|entry| {
+                    match pathspec.is_included(entry.path(&index), Some(false)) {
+                        Ok(true) => Some(Ok(IndexEntry::from_native(entry, &index))),
+                        Ok(false) => None,
+                        Err(err) => Some(Err(to_py(err))),
+                    }
+                }))
             }),
         }))
     }
@@ -307,11 +309,13 @@ impl Repository {
         let patterns = patterns.iter().map(bytes).collect::<PyResult<Vec<_>>>()?;
         self.handle.run(py, move |repo| {
             repo.pathspec(
-                empty_patterns_match_prefix,
                 patterns.iter().map(|v| v.as_bstr()),
-                inherit_ignore_case,
                 &index,
                 source,
+                gix::pathspec::Options {
+                    empty_patterns_match_prefix,
+                    inherit_ignore_case,
+                },
             )
             .and_then(|v| v.detach())
             .map(Pathspec::from_native)

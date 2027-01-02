@@ -342,7 +342,7 @@ pub struct StatusPlatform {
     thread_limit: Option<usize>,
     sorting: bool,
     ignored: bool,
-    dirwalk: Option<gix::dirwalk::Options>,
+    dirwalk: Option<crate::dirwalk::DirwalkOptions>,
 }
 
 #[pymethods]
@@ -410,7 +410,7 @@ impl StatusPlatform {
     fn dirwalk_options(&self, options: Option<crate::dirwalk::DirwalkOptions>, emit_ignored: bool) -> Self {
         let mut out = self.clone();
         out.ignored = emit_ignored;
-        out.dirwalk = options.map(|options| options.inner);
+        out.dirwalk = options;
         out
     }
     #[pyo3(signature = (patterns=Vec::new()))]
@@ -446,10 +446,11 @@ impl StatusPlatform {
             self.cancel.as_ref(),
             move |context, producer| {
                 settings.handle.with(|repo| {
+                    let should_interrupt = context.interrupt_predicate();
                     let mut platform = repo
                         .status(context.progress)
                         .map_err(to_py)?
-                        .should_interrupt_owned(context.interrupt)
+                        .should_interrupt(should_interrupt)
                         .tree_index_track_renames(settings.tree_renames);
                     if let Some(untracked) = settings.untracked {
                         platform = platform.untracked_files(untracked);
@@ -476,28 +477,37 @@ impl StatusPlatform {
                         }
                     });
                     if let Some(options) = settings.dirwalk {
-                        platform = platform.dirwalk_options(|_| options);
+                        platform = platform.dirwalk_options(|_| options.inner);
                     }
                     if settings.ignored {
                         platform = platform.dirwalk_options(|options| {
                             options.emit_ignored(Some(gix::dir::walk::EmissionMode::Matching))
                         });
                     }
+                    let to_item = |value| match value {
+                        Ok(gix::status::Item::IndexWorktree(
+                            gix::status::index_worktree::Item::DirectoryContents {
+                                ref entry,
+                                collapsed_directory_status,
+                            },
+                        )) if settings
+                            .dirwalk
+                            .is_some_and(|options| !options.includes(entry, collapsed_directory_status)) =>
+                        {
+                            None
+                        }
+                        value => Some(value.map(|inner| StatusItem { inner }).map_err(to_py)),
+                    };
                     let result = if worktree_only {
                         let mut iter = platform.into_index_worktree_iter(patterns).map_err(to_py)?;
-                        producer.serve(iter.by_ref().map(|v| {
-                            v.map(|inner| StatusItem {
-                                inner: gix::status::Item::IndexWorktree(inner),
-                            })
-                            .map_err(to_py)
-                        }))?;
+                        producer.serve(
+                            iter.by_ref()
+                                .filter_map(|value| to_item(value.map(gix::status::Item::IndexWorktree))),
+                        )?;
                         iter.into_outcome()
                     } else {
                         let mut iter = platform.into_iter(patterns).map_err(to_py)?;
-                        producer.serve(
-                            iter.by_ref()
-                                .map(|v| v.map(|inner| StatusItem { inner }).map_err(to_py)),
-                        )?;
+                        producer.serve(iter.by_ref().filter_map(to_item))?;
                         iter.into_outcome()
                     };
                     *output.lock().unwrap_or_else(|e| e.into_inner()) = result;

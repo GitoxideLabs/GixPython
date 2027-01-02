@@ -59,7 +59,9 @@ impl Worktree {
             .map(|v| PyBytes::new(py, &v)))
     }
     fn lock_reason<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyBytes>>> {
-        Ok(self.with(py, |w| Ok(w.lock_reason()))?.map(|v| PyBytes::new(py, &v)))
+        Ok(self
+            .with(py, |w| w.lock_reason().map_err(to_py))?
+            .map(|v| PyBytes::new(py, &v)))
     }
     #[cfg(feature = "index")]
     fn open_index(&self, py: Python<'_>) -> PyResult<crate::index::IndexFile> {
@@ -157,7 +159,9 @@ impl WorktreeProxy {
         self.with(py, |p| Ok(p.is_prunable()))
     }
     fn lock_reason<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyBytes>>> {
-        Ok(self.with(py, |p| Ok(p.lock_reason()))?.map(|v| PyBytes::new(py, &v)))
+        Ok(self
+            .with(py, |p| p.lock_reason().map_err(to_py))?
+            .map(|v| PyBytes::new(py, &v)))
     }
     fn into_repo(&self, py: Python<'_>) -> PyResult<Repository> {
         self.with(py, |p| p.into_repo().map(Repository::from_native).map_err(to_py))
@@ -395,7 +399,8 @@ mod mutation {
                             "worktree target hash kind differs from repository",
                         ));
                     }
-                    r.add_worktree(destination, head.inner, ctx.progress, &ctx.interrupt)
+                    let should_interrupt = ctx.interrupt_predicate();
+                    r.add_worktree(destination, head.inner, ctx.progress, &should_interrupt)
                         .map(|(repo, inner)| {
                             (
                                 Repository::from_native(repo),

@@ -199,7 +199,7 @@ impl RevisionInfo {
     }
     #[getter]
     fn generation(&self) -> Option<u32> {
-        self.inner.generation
+        self.inner.generation.map(gix::commitgraph::Generation::get)
     }
     fn object(&self, py: Python<'_>) -> PyResult<Commit> {
         let id = self.inner.id;

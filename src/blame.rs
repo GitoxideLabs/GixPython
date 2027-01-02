@@ -190,7 +190,7 @@ impl Repository {
             handle.with(|repo| {
                 repo.blame_file(
                     path.as_bstr(),
-                    suspect.resolve(repo)?,
+                    gix::blame::Start::Commit(suspect.resolve(repo)?),
                     options.unwrap_or_default().inner,
                 )
                 .map(|inner| BlameOutcome { inner: Arc::new(inner) })

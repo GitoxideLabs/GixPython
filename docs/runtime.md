@@ -22,7 +22,7 @@ Pass `progress=gix.Progress()` and `cancel=gix.CancellationToken()` where suppor
 
 Cancellation tokens are shared and monotonic. Once cancelled they cannot be reset; create a new token for another operation. Cancelling an unused cursor does not start its native iterator. Cancelling a parked cursor does not advance it again. Cancellation raises `gix.CancelledError`; Python interruption raises `KeyboardInterrupt`.
 
-The caller checks Python signals while detached workers run and waits for native cleanup before returning an interrupted active operation. Native algorithms that accept an interrupt flag stop cooperatively. Native blame and merge operations have no such flag, and transport reads may block until I/O completes. In those cases interruption is recognized while waiting, but cleanup latency is bounded by the native operation or configured transport timeout. No thread is killed asynchronously.
+The caller checks Python signals while detached workers run and waits for native cleanup before returning an interrupted active operation. Native operations with cancellation hooks stop cooperatively. Blame and merge computations must run to completion, and transport reads can wait for I/O or the configured timeout before cleanup can finish. Worker threads exit through normal cleanup.
 
 ## Errors and snapshots
 

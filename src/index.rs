@@ -519,7 +519,11 @@ impl IndexFile {
         self.mutate(py, move |index| {
             index.verify_entries().map_err(to_py)?;
             index
-                .write(gix::index::write::Options { skip_hash, extensions }, Default::default())
+                .write(
+                    gix::index::write::Options { skip_hash, extensions },
+                    Default::default(),
+                    None,
+                )
                 .map_err(to_py)
         })
     }

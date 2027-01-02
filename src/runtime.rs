@@ -175,8 +175,7 @@ impl ProgressLease {
     }
 }
 
-/// Native work receives only Rust data. The interrupt flag belongs to this operation,
-/// not to the user's token (some upstream iterator destructors modify their flag).
+/// Native work receives only Rust data. Closing an operation sets its own interrupt flag.
 pub struct OperationContext {
     #[cfg_attr(
         not(any(
@@ -194,6 +193,14 @@ pub struct OperationContext {
         allow(dead_code, reason = "No native interrupt consumer in this feature selection")
     )]
     pub interrupt: Arc<AtomicBool>,
+}
+
+#[cfg(feature = "dirwalk")]
+impl OperationContext {
+    pub fn interrupt_predicate(&self) -> impl Fn() -> bool + Send + Sync + 'static {
+        let interrupt = self.interrupt.clone();
+        move || interrupt.load(Ordering::Acquire)
+    }
 }
 
 fn check_interrupt(py: Python<'_>, cancel: Option<&CancellationToken>, interrupt: &AtomicBool) -> PyResult<()> {

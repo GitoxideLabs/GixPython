@@ -10,10 +10,9 @@ GitHub CI setup is authorized for this repository, including pushing the committ
 
 ## Native upstream integration
 
-The manifest uses crates.io releases `gix 0.91.0`, `gix-archive 0.40.0`, and
-`gix-testtools 0.23.0`. These include the Python binding prerequisites merged
-in [Gitoxide PR #3054](https://github.com/GitoxideLabs/gitoxide/pull/3054).
-No vendored crates or Cargo patches are needed. The integrated fixes provide:
+The manifest uses the crates.io releases `gix 0.92.0`, `gix-archive 0.41.0`,
+`gix-reqwest 0.1.0`, and `gix-testtools 0.24.0`. These releases include the
+Python binding prerequisites. [Gitoxide PR #3054](https://github.com/GitoxideLabs/gitoxide/pull/3054)
 
 | Crate | Behavior |
 | --- | --- |
@@ -21,8 +20,8 @@ No vendored crates or Cargo patches are needed. The integrated fixes provide:
 | `gix-ref` | Preserve raw reflog message bytes. |
 | `gix-submodule` | Query submodule configuration using literal byte names. |
 
-Package builds resolve entirely from crates.io. The source distribution builds
-independently of the developer's sibling checkout.
+Package builds resolve dependencies from crates.io. The source distribution
+builds independently of the developer's sibling checkout.
 
 ## Develop against a local Gitoxide checkout
 
@@ -51,13 +50,12 @@ Local `gix.__gix_revision__` reports checkout HEAD. Uncommitted changes are incl
 in the build but do not change that revision string. Every local invocation reads
 HEAD again; Cargo tracks the revision environment value to rebuild provenance
 when switching checkouts or returning to packaged mode. Packaged builds report
-`541b4db0a59644b617a8b706b83af23e0b17f7f3`, the source revision recorded in
-the published `gix 0.91.0` crate.
+`f0f84c544e12ec22574c86e959ca62af586acf75`, the `gix/v0.92.0` release commit.
 
 Continue using the local switch for upstream development with compatible crate
-versions. The local selector derives patch sources from the manifest and uses
-crates.io patches. macOS binary wheels and an independently buildable source
-distribution remain the release artifacts.
+versions. The local selector derives patch sources from the manifest. macOS
+binary wheels and an independently buildable source distribution remain the
+release artifacts.
 
 ## Validation
 
@@ -139,9 +137,9 @@ The artifact workflow builds macOS 11+ candidates for Apple Silicon and Intel, f
 
 ## Feature selections
 
-Every build enables native `gix/zlib-sirocco`, including reduced configurations.
-It selects the pure Rust Sirocco inflater; compression uses the native pure Rust
-backend.
+Gitoxide uses pure Rust Sirocco for object compression and decompression in all
+builds, including reduced configurations. Compressed archive formats also use
+Rust compression.
 
 `max-pure` is the default aggregate. The independently selectable groups are declared in `Cargo.toml`; dependent features enable their required native capabilities automatically. Parallelism is unconditional. Select at least one of `sha1` and `sha256`. `signing` enables native signing configuration and execution without requiring network support. `http` adds the blocking HTTP transport, and `https` adds the pure Rust TLS provider. The maturin configuration enables `abi3` by default for ordinary CPython. PyO3 ignores that feature on free-threaded interpreters and builds their version-specific ABI instead.
 
