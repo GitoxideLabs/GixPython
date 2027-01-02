@@ -32,7 +32,7 @@ fn emission(value: &str) -> PyResult<gix::dir::walk::EmissionMode> {
 #[derive(Clone, Copy)]
 pub struct DirwalkOptions {
     pub inner: gix::dirwalk::Options,
-    emit_collapsed_on_status_mismatch: bool,
+    pub(crate) emit_collapsed_on_status_mismatch: bool,
 }
 
 impl DirwalkOptions {

@@ -82,6 +82,30 @@ class StatusTests(unittest.TestCase):
         self.assertEqual(progress.state, "idle")
         self.assertIsNone(cursor.into_outcome())
 
+    def test_same_status_collapsed_entries_are_not_rewrite_candidates(self):
+        bundle = self.path / "bundle"
+        bundle.mkdir()
+        (self.path / "tracked").rename(bundle / "moved")
+        options = self.repo.dirwalk_options().emit_untracked("collapse_directory")
+        status = self.repo.status().index_worktree_rewrites(gix.Rewrites())
+        collapsed = status.dirwalk_options(options.emit_collapsed("on_status_mismatch"))
+        all_entries = status.dirwalk_options(options.emit_collapsed("all"))
+        for scan in ("into_iter", "into_index_worktree_iter"):
+            with self.subTest(scan=scan):
+                self.assertEqual(
+                    {(item.location(), item.summary()) for item in getattr(collapsed, scan)()},
+                    {(b"bundle", "Added"), (b"tracked", "Removed")},
+                )
+                self.assertEqual(
+                    {(item.location(), item.summary()) for item in getattr(all_entries, scan)()},
+                    {(b"bundle", "Added"), (b"bundle/moved", "Renamed")},
+                )
+        (self.path / "visible").write_bytes((bundle / "moved").read_bytes())
+        self.assertEqual(
+            {(item.location(), item.summary()) for item in collapsed.into_iter()},
+            {(b"bundle", "Added"), (b"visible", "Renamed")},
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
