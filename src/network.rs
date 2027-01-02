@@ -506,7 +506,7 @@ impl Remote {
     }
     fn name<'py>(&self, py: Python<'py>) -> PyResult<Option<Bound<'py, PyBytes>>> {
         let value = self.owner.request(py, "remote name", None, None, |call| {
-            Box::new(move |remote| call.answer(Ok(remote.name().map(|n| n.as_bstr().to_vec()))))
+            Box::new(move |remote| call.answer(Ok(remote.configured_name().map(|n| n.as_config_key().to_vec()))))
         })?;
         Ok(value.map(|v| PyBytes::new(py, &v)))
     }
@@ -772,7 +772,9 @@ impl PrepareFetch {
                 Box::new(move |fetch| {
                     let result = fetch.take().ok_or_else(consumed).and_then(|fetch| {
                         fetch
-                            .receive(&mut call.context.progress, &call.context.interrupt)
+                            .receive(&mut call.context.progress, &|| {
+                                call.context.interrupt.load(Ordering::Acquire)
+                            })
                             .map(|inner| FetchOutcome { inner: Arc::new(inner) })
                             .map_err(to_py)
                     });
@@ -921,7 +923,7 @@ impl PrepareClone {
     ) -> PyResult<PyRef<'py, Self>> {
         let name: BString = bytes(name)?.into();
         // Validate before consuming the native builder, preserving its cleanup/retry state on invalid input.
-        gix::remote::name::validated(name.clone()).map_err(to_py)?;
+        gix::remote::Name::symbol(name.clone()).map_err(to_py)?;
         slf.owner.request(py, "configure clone", None, None, move |call| {
             Box::new(move |clone| {
                 call.answer(
@@ -993,7 +995,9 @@ impl PrepareClone {
                 Box::new(move |clone| {
                     let result = clone.as_mut().ok_or_else(consumed).and_then(|clone| {
                         clone
-                            .fetch_only(&mut call.context.progress, &call.context.interrupt)
+                            .fetch_only(&mut call.context.progress, &|| {
+                                call.context.interrupt.load(Ordering::Acquire)
+                            })
                             .map_err(to_py)
                     });
                     if result.is_ok() {
@@ -1035,7 +1039,9 @@ impl PrepareClone {
                 Box::new(move |clone| {
                     let result = clone.as_mut().ok_or_else(consumed).and_then(|clone| {
                         clone
-                            .fetch_then_checkout(&mut call.context.progress, &call.context.interrupt)
+                            .fetch_then_checkout(&mut call.context.progress, &|| {
+                                call.context.interrupt.load(Ordering::Acquire)
+                            })
                             .map_err(to_py)
                     });
                     match result {
@@ -1107,8 +1113,10 @@ impl PrepareCheckout {
             .request(py, "checkout", progress.as_ref(), cancel.as_ref(), |mut call| {
                 Box::new(move |checkout| {
                     let result = checkout.as_mut().ok_or_else(consumed).and_then(|c| {
-                        c.main_worktree(&mut call.context.progress, &call.context.interrupt)
-                            .map_err(to_py)
+                        c.main_worktree(&mut call.context.progress, &|| {
+                            call.context.interrupt.load(Ordering::Acquire)
+                        })
+                        .map_err(to_py)
                     });
                     if result.is_ok() {
                         checkout.take();

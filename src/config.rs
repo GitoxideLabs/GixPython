@@ -50,7 +50,13 @@ impl ConfigSnapshot {
     }
     fn trusted_path(&self, py: Python<'_>, key: String) -> PyResult<Option<PathBuf>> {
         self.handle.run(py, move |r| {
-            r.config_snapshot().trusted_path(key.as_str()).map_err(to_py)
+            let Some(path) = r.config_snapshot().trusted_path(key.as_str()).map_err(to_py)? else {
+                return Ok(None);
+            };
+            if path.is_optional() && !path.as_path().try_exists().map_err(to_py)? {
+                return Ok(None);
+            }
+            Ok(Some(path.as_path().to_owned()))
         })
     }
     fn plumbing(&self, py: Python<'_>) -> PyResult<ConfigFile> {

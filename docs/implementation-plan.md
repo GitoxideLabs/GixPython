@@ -46,8 +46,8 @@ Local Python build selection is implemented through `GIXPYTHON_GITOXIDE_PATH`,
 development lockfile; command-local patches build directly from checkout edits
 without changing packaged inputs. Local provenance reports checkout HEAD.
 Direct Cargo checks and maturin artifacts continue using release dependencies.
-Package builds use compatible crates.io releases
-and retain macOS wheels plus an sdist. See [development instructions](../DEVELOPMENT.md)
+Package builds resolve the dependencies in the committed lockfile. macOS
+wheels and an sdist remain the release artifacts. See [development instructions](../DEVELOPMENT.md)
 for the switch and migration requirements.
 
 The updated `pygix` branch was reintegrated on 2026-10-08 at
@@ -70,13 +70,20 @@ On 2026-10-24, package dependencies moved to crates.io releases `gix 0.90.0`,
 `gix-archive 0.39.0`, and `gix-testtools 0.22.0`. All required native APIs are
 published, including the fixture symlink preflight. Packaged provenance reports
 `dd39fb66e3b1551c9fe849043e39b357a9799ca1` from the published `gix` source.
-Every build enables `gix/zlib-sirocco`, including reduced feature selections.
+That release enabled `gix/zlib-sirocco` in every build, including reduced
+feature selections.
 The local checkout selector continues using command-local crates.io patches.
 
-The next packaged build uses `gix 0.91.0`, `gix-archive 0.40.0` and
+The 0.4.0 packaged build uses `gix 0.91.0`, `gix-archive 0.40.0` and
 `gix-testtools 0.23.0` on Rust 1.95 or newer. Python merge results retain the
 native index plan so callers can construct the staged merge index independently
 of edits to the provisional result tree.
+
+The current packaged build uses `gix 0.92.0`, `gix-archive 0.41.0`,
+`gix-reqwest 0.1.0` and `gix-testtools 0.24.0` from crates.io. Provenance
+reports the `gix/v0.92.0` release commit `f0f84c544e12ec22574c86e959ca62af586acf75`.
+Gitoxide now always uses Sirocco for object compression and decompression.
+HTTPS retains the explicit Graviola provider through `gix-reqwest`.
 
 ## Acceptance
 

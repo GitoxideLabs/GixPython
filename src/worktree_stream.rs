@@ -288,6 +288,7 @@ fn create_stream(
         cancel,
         move |mut context, commands, producer| {
             handle.with(|repo| {
+                let should_interrupt = || context.interrupt.load(Ordering::Acquire);
                 context.progress.init(None, gix::progress::count("entries"));
                 let (mut native, index) = repo.worktree_stream(id.resolve(repo)?).map_err(to_py)?;
                 let mut index = Some(index);
@@ -350,7 +351,7 @@ fn create_stream(
                                         let mut data = Vec::new();
                                         let mut interruptible = gix::utils::interrupt::Read {
                                             inner: &mut entry,
-                                            should_interrupt: &context.interrupt,
+                                            should_interrupt,
                                         };
                                         if let Some(limit) = limit {
                                             interruptible
@@ -379,7 +380,7 @@ fn create_stream(
                                         std::io::copy(
                                             &mut gix::utils::interrupt::Read {
                                                 inner: &mut entry,
-                                                should_interrupt: &context.interrupt,
+                                                should_interrupt,
                                             },
                                             &mut std::io::sink(),
                                         )
@@ -409,7 +410,7 @@ fn create_stream(
                                 native,
                                 &mut out,
                                 &mut context.progress,
-                                &context.interrupt,
+                                &should_interrupt,
                                 options.inner,
                             )
                             .map_err(to_py)?;

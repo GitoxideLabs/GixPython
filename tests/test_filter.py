@@ -43,6 +43,14 @@ class FilterTests(unittest.TestCase):
             with pipeline.convert_to_worktree(b"next\n", "file.txt") as stream:
                 self.assertEqual(stream.read(), b"next\r\n")
 
+    def test_bare_autocrlf_enables_line_ending_conversion(self):
+        with Path(self.repo.config_path("local")).open("ab") as config:
+            config.write(b"\n[core]\n\tautocrlf\n")
+        self.repo.reload()
+        pipeline, index = self.repo.filter_pipeline()
+        with pipeline, pipeline.convert_to_git(b"line\r\n", "file.txt", index) as stream:
+            self.assertEqual(stream.read(), b"line\n")
+
     def test_legacy_worktree_encoding_round_trips(self):
         (self.path / ".gitattributes").write_bytes(
             b"europe.txt working-tree-encoding=WINDOWS-1252\njapan.txt working-tree-encoding=SHIFT_JIS\n"

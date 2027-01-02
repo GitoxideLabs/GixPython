@@ -1,7 +1,7 @@
 # Native API coverage
 
 GixPython wraps Gitoxide's repository operations and the objects they return.
-The source baseline is [`gix 0.91.0`](https://docs.rs/gix/0.91.0/gix/), which
+The source baseline is [`gix 0.92.0`](https://docs.rs/gix/0.92.0/gix/), which
 includes all formerly vendored prerequisites.
 This is broad coverage of the native engine, not a claim to implement every
 command available in the Git executable or every generic Rust helper.
@@ -31,7 +31,7 @@ an ID without implicitly peeling it to a tree or commit.
 | Pathspecs | Native defaults and magic patterns, attribute requirements, matching, lazy pattern and index-entry iteration | `attributes` |
 | Attributes and excludes | Combined or separate stacks, index/worktree source selection, overrides, precious patterns, selected/all attribute outcomes and source locations | `attributes` |
 | Filters | Reusable native pipelines, to-Git/to-worktree conversion streams, worktree-file object creation and mutable process-driver context | `attributes` |
-| Directory walking | Lazy native traversal, pathspec selection, all public native traversal options, entries and final outcome with index/pathspec/exclude state | `dirwalk` |
+| Directory walking | Lazy native traversal, pathspec selection, traversal options, entries and final outcome with index/pathspec/exclude state | `dirwalk` |
 | Status | Tree/index/worktree changes, untracked/ignored policy, pathspecs, rewrite detection, submodule policy, thread limit, native directory options and index metadata refresh | `status` |
 | Diff | Tree comparisons, rename/copy policy, lazy tree changes, reusable resource cache, native line counts/hunks, binary classification and statistics | `blob-diff` |
 | Blame and notes | Native blame ranges/options/results; notes lookup, writes/removal and reference selection | `blame`, `notes` |
@@ -56,9 +56,9 @@ a hash feature enables an algorithm; it does not convert an existing repository.
 
 `parallel` is always enabled for the native dependency. `max-performance`
 selects additional native performance features and does not control thread
-safety. The Rust dependency configuration uses Rust hashing/compression and
-enables `gix/zlib-sirocco` in every build for decompression. HTTPS uses
-reqwest/rustls with an explicit Graviola provider. `abi3` selects the ordinary
+safety. Gitoxide uses Rust hashing and Sirocco for object compression and
+decompression. HTTPS uses Gitoxide's reqwest fork and rustls with an explicit
+Graviola provider. `abi3` selects the ordinary
 CPython stable ABI; free-threaded CPython builds require their own ABI.
 
 ## Lazy and complete results
@@ -75,6 +75,10 @@ outcomes, merge conflicts, and `Repository.diff_tree_to_tree()`. These remain
 complete results. Blob diff computes its native edit sequence before hunks are
 yielded. Attribute matching fills a native outcome before its lazy result
 iterator is opened. No stronger streaming guarantee is implied.
+
+Worktree status with rewrite tracking collects candidates before matching renames
+and copies. With `emit_collapsed("on_status_mismatch")`, only children whose status
+differs from their collapsed directory can participate.
 
 An index entry iterator captures a stable native snapshot. Subsequent index
 edits use copy-on-write storage and do not change that iterator. Independent
@@ -137,7 +141,8 @@ policy for unavailable worktree encodings.
   native configured graph use, and reusable revision/describe caches are
   available separately. Attached-ID shortening and `Commit.short_id()` are
   not bound. Commit messages are available as raw bytes and decoded fields,
-  without the native parsed `Commit.message()` view.
+  without the native parsed `Commit.message()` view. Blame starts from a
+  commit. The native supplied-contents mode is not bound.
 - `editor()` and `command_context()` expose native selection/context, but
   `editor_command()` does not expose a generic process runner. Rust buffer
   freelists, attach/detach ownership conversions, raw `checkout_options()` and
@@ -146,10 +151,12 @@ policy for unavailable worktree encodings.
   apply the repository configuration.
 - Worktree removal uses the native default retry delay; `retry_delay` is not
   configurable through `WorktreeRemoveOptions`.
-- Native pathspec matching suppresses some attribute-loading failures and may
-  therefore report no match. Direct attribute-stack lookups preserve these I/O
-  errors. `branch_names()` follows native behavior and skips non-UTF-8 names;
-  byte-oriented reference and remote APIs preserve their bytes.
+- Pathspec matching propagates native attribute-loading errors, including when
+  iterating matching index entries. `branch_names()` follows native behavior
+  and skips non-UTF-8 names. Byte-oriented reference and remote APIs preserve
+  their bytes.
+- Status monitoring, worktree cleanup and discard plans, and repository
+  relocation are native Gitoxide APIs outside the current Python coverage.
 - Cancellation is cooperative. Python signals are serviced while native work
   runs detached. Operations without a native interrupt hook, or blocked helper
   or transport I/O, must return before cancellation cleanup can finish. No

@@ -415,7 +415,8 @@ impl BlobDiff {
             cache
                 .set_resource_by_change(change.to_ref(), &repo.objects)
                 .map_err(exn_to_py)?;
-            gix::object::blob::diff::Platform { resource_cache: cache }
+            gix::object::blob::diff::Platform::new(cache)
+                .strip_line_terminators(true)
                 .line_counts()
                 .map(|v| v.map(|inner| DiffLineStats { inner }))
                 .map_err(to_py)
@@ -440,7 +441,7 @@ impl BlobDiff {
                     if let gix::diff::blob::platform::prepare_diff::Operation::InternalDiff { algorithm, change } =
                         prepared.operation
                     {
-                        let input = change.patch_input();
+                        let input = change.patch_input_without_line_terminators();
                         let diff = gix::diff::blob::diff_with_slider_heuristics(algorithm, &input);
                         producer.serve(diff.hunks().map(|hunk| {
                             Ok(DiffHunk {

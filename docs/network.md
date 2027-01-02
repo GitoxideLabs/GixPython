@@ -38,15 +38,14 @@ blocking transport I/O must return before native cancellation checks can finish.
 The calling thread continues to service Python signals. No process-wide signal
 handler or Rust TLS-provider default is installed.
 
-HTTPS uses reqwest/rustls with an explicit Graviola provider. CPU requirements
+HTTPS uses Gitoxide's reqwest fork and rustls with an explicit Graviola provider. CPU requirements
 are checked before the provider is used. Trust comes from the platform verifier
 by default, or from `http.sslCAInfo` when set. Git's SSL verification setting,
 TLS version/range, HTTP version, user agent, proxy, connection timeout, extra
-headers, and redirect protections are retained. Unsupported low-speed thresholds
-and proxy credential-helper configurations return errors rather than being
-silently ignored. Custom TLS client identities and Python credential callbacks
-are not exposed.
+headers, and redirect protections are retained. Native proxy credential helpers
+support HTTP Basic authentication. Unsupported low-speed thresholds return
+errors. Custom TLS client identities and Python credential callbacks are not
+exposed.
 
-The per-client builder is included in the published `gix 0.90.0` dependencies;
-see [upstream integration](../DEVELOPMENT.md#native-upstream-integration).
-No vendored transport patch or machine-specific dependency path is required.
+The transport uses the per-client builder from `gix-reqwest`.
+[Upstream integration](../DEVELOPMENT.md#native-upstream-integration)

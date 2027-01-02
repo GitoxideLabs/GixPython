@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+### Bug Fixes
+
+ - Honor a bare `core.autocrlf` key when converting worktree line endings.
+ - Report native object lookup, pathspec attribute, and worktree lock read errors
+   to Python callers.
+
+### Other
+
+ - Update to `gix 0.92.0`, `gix-archive 0.41.0`, `gix-reqwest 0.1.0`, and
+   `gix-testtools 0.24.0` from crates.io.
+ - Tree diff statistics now count changes to line terminators, including a
+   missing final newline. `BlobDiff.lines()` and `BlobDiff.line_counts()`
+   retain their existing line terminator handling.
+
 ## 0.4.0 (2026-11-24)
 
 ### Breaking Changes

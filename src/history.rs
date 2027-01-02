@@ -138,6 +138,7 @@ impl CommitGraphCommit {
         self.graph
             .commit_at(gix::commitgraph::Position(self.position))
             .generation()
+            .get()
     }
     fn root_tree_id(&self) -> ObjectId {
         ObjectId {
@@ -270,7 +271,9 @@ mod revision {
             RevisionGraph {
                 owner: CommandOwner::new("revision graph", move |_, commands, producer| {
                     handle.with(|repo| {
-                        let mut graph = repo.revision_graph(cache.as_ref().map(|g| g.inner.as_ref()));
+                        let mut graph = repo
+                            .revision_graph_with_commit_graph(cache.as_ref().map(|g| g.inner.as_ref()))
+                            .map_err(to_py)?;
                         producer.serve(std::iter::from_fn(|| {
                             let command = commands.lock().unwrap_or_else(|e| e.into_inner()).take()?;
                             Some(Ok((|| -> PyResult<Reply> {
@@ -435,7 +438,7 @@ mod revision {
                     .id_as_fallback(config.fallback)
                     .max_candidates(config.max_candidates);
                 let result = if use_cache {
-                    platform.try_resolve_with_cache(cache.as_ref().map(|c| c.inner.as_ref()))
+                    platform.try_resolve_with_commit_graph(cache.as_ref().map(|c| c.inner.as_ref()))
                 } else {
                     platform.try_resolve()
                 }

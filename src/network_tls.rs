@@ -1,6 +1,7 @@
 //! Configure reqwest from native Git HTTP options without a process-global TLS provider.
 
 use gix::bstr::ByteSlice;
+use gix_reqwest as reqwest;
 use std::sync::{Arc, Mutex};
 
 use gix::protocol::transport::client::blocking_io::{Transport, http};
@@ -14,7 +15,7 @@ pub fn configure<T: Transport>(connection: &mut gix::remote::Connection<'_, '_, 
     let remote = connection.remote();
     let Some(mut options) = remote
         .repo()
-        .transport_options(url.as_bstr(), remote.name().map(|n| n.as_bstr()))?
+        .transport_options(url.as_bstr(), remote.configured_name().map(|n| n.as_config_key()))?
     else {
         return Ok(());
     };
@@ -40,19 +41,6 @@ fn configure_builder(
         builder = builder.user_agent(agent);
     }
     builder = builder.connection_verbose(options.verbose);
-    if let Some(proxy) = &options.proxy {
-        if proxy.is_empty() {
-            builder = builder.no_proxy();
-        } else {
-            let proxy = reqwest::Proxy::all(proxy)
-                .map_err(gix::Error::from_error)?
-                .no_proxy(options.no_proxy.as_deref().and_then(reqwest::NoProxy::from_string));
-            builder = builder.proxy(proxy);
-        }
-    }
-    if options.no_proxy.as_deref() == Some("*") {
-        builder = builder.no_proxy();
-    }
     builder = match options.http_version {
         Some(http::options::HttpVersion::V1_1) => builder.http1_only(),
         Some(http::options::HttpVersion::V2) => builder.http2_prior_knowledge(),
@@ -61,12 +49,9 @@ fn configure_builder(
     if options.low_speed_limit_bytes_per_second != 0 && options.low_speed_time_seconds != 0 {
         return Err(invalid("reqwest does not support Git's HTTP low-speed limit"));
     }
-    if options.proxy_authenticate.is_some() {
-        return Err(invalid("reqwest does not support Git proxy credential helpers"));
-    }
     #[cfg(feature = "https")]
     {
-        builder = builder.use_preconfigured_tls(tls_config(options)?);
+        builder = builder.tls_backend_preconfigured(tls_config(options)?);
     }
     Ok(builder)
 }

@@ -945,7 +945,8 @@ impl Repository {
 
     fn has_object(&self, py: Python<'_>, id: &Bound<'_, PyAny>) -> PyResult<bool> {
         let id = ObjectSpec::extract(id)?;
-        self.handle.run(py, move |repo| Ok(repo.has_object(id.resolve(repo)?)))
+        self.handle
+            .run(py, move |repo| repo.has_object(id.resolve(repo)?).map_err(to_py))
     }
 
     fn write_blob(&self, py: Python<'_>, data: &Bound<'_, PyAny>) -> PyResult<ObjectId> {

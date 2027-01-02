@@ -302,8 +302,9 @@ fn git(py: Python<'_>, current_dir: PathBuf, arguments: String) -> PyResult<Stri
 }
 
 pub fn register(parent: &Bound<'_, PyModule>) -> PyResult<()> {
-    // Freeze the native tempfile registry without handlers before fixture helpers request signal setup.
+    // Workspace fixtures use the engine's registry, and published fixtures use the experimental registry.
     gix::tempfile::signal::setup(gix::tempfile::signal::handler::Mode::None);
+    fixture_tempfile::signal::setup(fixture_tempfile::signal::handler::Mode::None);
     let m = PyModule::new(parent.py(), "gix._testtools")?;
     m.add_class::<FixtureState>()?;
     m.add_class::<Creation>()?;

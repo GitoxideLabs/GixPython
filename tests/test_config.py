@@ -1,12 +1,38 @@
 import gc
+import os
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
+import textwrap
 import unittest
 
 import gix
 
 
 class ConfigurationTests(unittest.TestCase):
+    def test_optional_relative_path_checks_the_returned_path(self):
+        with tempfile.TemporaryDirectory() as directory:
+            env = dict(os.environ, PYTHONPATH=str(Path(gix.__file__).resolve().parents[1]))
+            script = textwrap.dedent("""\
+                import os
+                from pathlib import Path
+                import gix
+
+                options = gix.OpenOptions.isolated().config_overrides([
+                    "sample.path=:(optional)fixture"
+                ])
+                snapshot = gix.init("repo", options=options).config_snapshot()
+                Path("fixture").touch()
+                assert snapshot.trusted_path("sample.path") == Path("fixture")
+                Path("other").mkdir()
+                os.chdir("other")
+                assert snapshot.trusted_path("sample.path") is None
+                Path("fixture").touch()
+                assert snapshot.trusted_path("sample.path") == Path("fixture")
+            """)
+            subprocess.run([sys.executable, "-c", script], cwd=directory, env=env, check=True)
+
     def test_snapshot_autocommit_forget_and_rollback(self):
         with tempfile.TemporaryDirectory() as directory:
             repo = gix.init(directory, options=gix.OpenOptions.isolated())
