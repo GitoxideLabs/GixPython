@@ -7,16 +7,23 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## Unreleased
 
+## 0.5.0 (2027-01-02)
+
 ### Bug Fixes
 
  - Honor a bare `core.autocrlf` key when converting worktree line endings.
+ - Check optional relative configuration paths from the current working directory.
  - Report native object lookup, pathspec attribute, and worktree lock read errors
    to Python callers.
+ - Honor `emit_collapsed("on_status_mismatch")` in directory walks and status
+   scans, including when selecting worktree rename and copy candidates.
+ - Stream staged status entries while worktree rewrite detection is still running.
 
 ### Other
 
  - Update to `gix 0.92.0`, `gix-archive 0.41.0`, `gix-reqwest 0.1.0`, and
    `gix-testtools 0.24.0` from crates.io.
+ - Support HTTP Basic authentication through native proxy credential helpers.
  - Tree diff statistics now count changes to line terminators, including a
    missing final newline. `BlobDiff.lines()` and `BlobDiff.line_counts()`
    retain their existing line terminator handling.
