@@ -130,6 +130,8 @@ Keep Python type information synchronized with bindings. Distinguish byte conten
 
 The GitHub workflows run on pushes to `main` and pull requests targeting `main`, with manual dispatch also available. They use pinned actions, minimal token permissions, and checkouts without persisted credentials. A stable `Tests pass` check collects the required CI results.
 
+Routine CI uses one Apple Silicon runner with C and C++ compilation disabled. It rebuilds the stable-ABI wheel from the source archive once, then installs and tests it on CPython 3.11 through 3.14. The same runner tests free-threaded CPython with the GIL disabled and builds and tests both reduced hash configurations in sequence. Linux and Windows also test free-threaded CPython with the GIL disabled. The manually dispatched artifact and release workflows test the complete set of native macOS wheels, including Intel.
+
 Private repositories run zizmor with workflow annotations instead of code-scanning uploads. CodeQL runs only for public repositories; enabling it here while private requires GitHub Advanced Security and an update to its job condition.
 
 The artifact workflow builds macOS 11+ candidates for Apple Silicon and Intel, for both the stable and free-threaded ABIs. It does not upload to PyPI, create a GitHub release, or change package/account settings. Ordinary CPython and free-threaded CPython require their respective ABI configurations. Linux and Windows CI provide portability checks only. They are not supported release platforms. Each release wheel is built from the source archive and tested after installation. See [RELEASING.md](RELEASING.md) for the separate manual publishing workflow and required account setup.

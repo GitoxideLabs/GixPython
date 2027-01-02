@@ -1,5 +1,13 @@
 # Local validation
 
+## Version 0.5.0 preparation (2027-01-02)
+
+The `v0.5.0` release metadata check, all nine helper tests, locked offline
+Cargo metadata, Rust formatting, Clippy, and all seven Rust unit tests pass.
+The default packaged extension builds offline on Apple Silicon with C and C++
+compilers disabled. The CPython 3.14.7 integration suite ran 118 tests with two
+expected skips.
+
 ## Version 0.4.0 preparation (2026-11-24)
 
 The release metadata check accepts `v0.4.0`. The nine helper tests, Rust
